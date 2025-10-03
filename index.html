@@ -1,0 +1,556 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Clinic — Terminbuchung</title>
+<meta name="description" content="Schnelle, mehrsprachige Terminbuchung für Klinik mit Echtzeit-Verfügbarkeit und internationaler Zahlung." />
+<link rel="icon" href="data:;base64,iVBORw0KGgo=">
+
+<style>
+  /* Minimal, 3G-friendly styling */
+  :root{
+    --accent:#1e88e5; --bg:#f6f8fb; --card:#fff; --muted:#556;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
+    color-scheme: light;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0;background:var(--bg);color:#111}
+  .wrap{max-width:980px;margin:12px auto;padding:12px}
+  header{display:flex;align-items:center;gap:12px;padding:12px 0}
+  .logo{width:58px;height:58px;border-radius:10px;background:linear-gradient(135deg,#fff, #eaf4ff);display:flex;align-items:center;justify-content:center;font-weight:700;color:var(--accent)}
+  h1{font-size:1.25rem;margin:0}
+  p.lead{margin:2px 0 8px;color:var(--muted);font-size:0.95rem}
+
+  .grid{display:grid;grid-template-columns:1fr;gap:12px}
+  @media(min-width:880px){ .grid{grid-template-columns:1fr 360px} }
+
+  .card{background:var(--card);padding:12px;border-radius:10px;box-shadow:0 6px 18px rgba(11,22,33,0.06)}
+  label{display:block;font-size:0.88rem;color:var(--muted);margin-top:8px}
+  input,select,button{font-size:0.95rem;padding:10px;border-radius:8px;border:1px solid #e6eef9;width:100%}
+  .small{font-size:0.85rem;color:var(--muted)}
+  .row{display:flex;gap:8px}
+  .row .col{flex:1}
+  .times{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+  .slot{padding:8px 10px;border-radius:8px;border:1px solid #e9f2ff;background:#fbfeff;cursor:pointer}
+  .slot.disabled{opacity:0.45;border-style:dashed;cursor:not-allowed}
+  .slot.selected{background:var(--accent);color:#fff;border-color:var(--accent)}
+  .actions{display:flex;gap:8px;align-items:center;margin-top:12px}
+  .btn{background:var(--accent);color:#fff;border:0;padding:10px 12px;border-radius:8px;cursor:pointer}
+  .btn.secondary{background:transparent;border:1px solid #dfeafc;color:var(--accent)}
+  footer{text-align:center;color:var(--muted);font-size:0.85rem;margin-top:16px}
+
+  /* modal */
+  .modal-back{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,0.35);padding:12px}
+  .modal{background:var(--card);padding:14px;border-radius:10px;max-width:520px;width:100%}
+
+  /* RTL helper */
+  .rtl{direction:rtl;text-align:right}
+</style>
+</head>
+<body>
+  <div class="wrap" id="app">
+    <header>
+      <div class="logo">CL</div>
+      <div>
+        <h1 data-i18n="clinic_name">Praxis Klinik</h1>
+        <p class="lead" data-i18n="tagline">Online-Terminbuchung — schnell & mehrsprachig</p>
+      </div>
+      <div style="margin-left:auto">
+        <select id="lang" aria-label="language" style="padding:8px;border-radius:8px">
+          <option value="de">Deutsch</option>
+          <option value="en">English</option>
+          <option value="ar">العربية</option>
+        </select>
+      </div>
+    </header>
+
+    <main class="grid">
+      <!-- left: booking -->
+      <section class="card" id="bookingCard" role="region" aria-labelledby="bookTitle">
+        <h2 id="bookTitle" style="margin:0 0 6px" data-i18n="book_find">Termin buchen</h2>
+
+        <form id="bookingForm" autocomplete="off">
+          <label for="doctor" data-i18n="select_doctor">Arzt / Ärztin</label>
+          <select id="doctor" required>
+            <!-- lightweight: list populated by JS -->
+          </select>
+
+          <div class="row" style="margin-top:6px">
+            <div class="col">
+              <label for="date" data-i18n="date">Datum</label>
+              <input id="date" type="date" required />
+            </div>
+            <div class="col">
+              <label for="duration" data-i18n="duration">Dauer</label>
+              <select id="duration">
+                <option value="15">15 min</option>
+                <option value="30" selected>30 min</option>
+                <option value="45">45 min</option>
+              </select>
+            </div>
+          </div>
+
+          <label data-i18n="times">Verfügbare Zeiten</label>
+          <div id="timesWrap" class="times small">Wähle Datum & Arzt</div>
+
+          <label for="name" data-i18n="patient_name">Name</label>
+          <input id="name" type="text" placeholder="Vorname Nachname" required />
+
+          <label for="email" data-i18n="email">E-Mail</label>
+          <input id="email" type="email" placeholder="name@example.com" required />
+
+          <label for="phone" data-i18n="phone">Telefon (optional)</label>
+          <input id="phone" type="tel" placeholder="+49 15..." />
+
+          <label for="currency" data-i18n="currency">Währung</label>
+          <select id="currency">
+            <option value="EUR">EUR</option>
+            <option value="USD">USD</option>
+            <option value="GBP">GBP</option>
+            <option value="ZAR">ZAR</option>
+          </select>
+
+          <div class="actions">
+            <button type="submit" class="btn" id="confirmBtn" data-i18n="confirm">Termin bestätigen</button>
+            <button type="button" id="payNow" class="btn secondary" data-i18n="pay_now">Jetzt bezahlen</button>
+            <button type="button" id="reset" class="btn secondary" data-i18n="reset">Zurücksetzen</button>
+          </div>
+
+          <div id="msg" class="small" style="margin-top:10px;color:var(--muted)"></div>
+        </form>
+      </section>
+
+      <!-- right: info / upcoming -->
+      <aside class="card" id="infoCard">
+        <h3 data-i18n="info">Info & nächste Termine</h3>
+        <div class="small" style="margin-top:6px" data-i18n="note">Bitte erscheinen Sie 5–10 Minuten früher. Bei Notfällen rufen Sie den Notdienst an.</div>
+
+        <hr style="margin:10px 0;border:none;border-top:1px solid #f0f5fb">
+
+        <strong data-i18n="next">Nächste gebuchte Termine</strong>
+        <div id="upcoming" style="margin-top:8px" class="small">Keine Termine</div>
+
+        <hr style="margin:10px 0;border:none;border-top:1px solid #f0f5fb">
+        <div class="small"><strong data-i18n="contact">Kontakt</strong><br />Musterstraße 1 · 10115 Berlin<br/>+49 30 1234567</div>
+      </aside>
+    </main>
+
+    <footer class="small">
+      <div data-i18n="disclaimer">Demo-Frontend: Für Produktion Backend & Zahlungs-Server erforderlich.</div>
+    </footer>
+  </div>
+
+  <!-- minimal modal -->
+  <div id="modal" class="modal-back" style="display:none;position:fixed;inset:0;align-items:center;justify-content:center;background:rgba(0,0,0,0.35)">
+    <div class="modal card" role="dialog" aria-modal="true" style="max-width:520px">
+      <div id="modalContent"></div>
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px">
+        <button id="modalClose" class="btn secondary">Schließen</button>
+      </div>
+    </div>
+  </div>
+
+<script>
+/*
+  Kliniks-Frontend (Single HTML)
+  - Real-time via Socket.IO (falls verfügbar) -> Fallback Polling
+  - Erwartete Server-API:
+      GET  /api/doctors                     -> [{id,name}]
+      GET  /api/availability?doctor=ID&date=YYYY-MM-DD  -> {slots: ["09:00","09:30",...]}
+      POST /api/book  {doctor,date,time,duration,name,email,phone,currency} -> {id, status}
+      POST /create-checkout-session {bookingId,amount,currency} -> {sessionId}
+    + Socket.IO channel 'availability:update' mit payload {doctor,date,bookedTime}
+  - Payment: Stripe Checkout (client erhält sessionId und redirect)
+  - Lightweight i18n (translations below)
+*/
+
+const cfg = {
+  apiBase: '', // <-- Setze hier deinen API-Base-URL z.B. 'https://api.deinepraxis.de'
+  socketUrl: '', // optional: 'https://api.deinepraxis.de' (falls Socket.IO verwendet wird)
+  stripePublishableKey: '' // optional: set to enable Stripe redirect (client only)
+};
+
+// ----- translations (erweitern nach Bedarf) -----
+const T = {
+  de: {
+    clinic_name: "Praxis Klinik",
+    tagline: "Online-Terminbuchung — schnell & mehrsprachig",
+    book_find: "Termin buchen",
+    select_doctor: "Arzt / Ärztin",
+    date: "Datum",
+    duration: "Dauer",
+    times: "Verfügbare Zeiten",
+    patient_name: "Name",
+    email: "E-Mail",
+    phone: "Telefon (optional)",
+    currency: "Währung",
+    confirm: "Termin bestätigen",
+    pay_now: "Jetzt bezahlen",
+    reset: "Zurücksetzen",
+    info: "Info & nächste Termine",
+    note: "Bitte erscheinen Sie 5–10 Minuten früher. Bei Notfällen rufen Sie den Notdienst an.",
+    next: "Nächste gebuchte Termine",
+    contact: "Kontakt",
+    disclaimer: "Demo-Frontend: Für Produktion Backend & Zahlungs-Server erforderlich."
+  },
+  en: {
+    clinic_name: "Clinic Practice",
+    tagline: "Online appointment booking — fast & multilingual",
+    book_find: "Book an appointment",
+    select_doctor: "Doctor",
+    date: "Date",
+    duration: "Duration",
+    times: "Available times",
+    patient_name: "Name",
+    email: "Email",
+    phone: "Phone (optional)",
+    currency: "Currency",
+    confirm: "Confirm booking",
+    pay_now: "Pay now",
+    reset: "Reset",
+    info: "Info & upcoming",
+    note: "Please arrive 5–10 minutes early. For emergencies call the emergency line.",
+    next: "Upcoming appointments",
+    contact: "Contact",
+    disclaimer: "Demo frontend: backend & payment server required for production."
+  },
+  ar: {
+    clinic_name: "العيادة",
+    tagline: "حجز المواعيد عبر الإنترنت — سريع ومتعدد اللغات",
+    book_find: "حجز موعد",
+    select_doctor: "الطبيب/ة",
+    date: "التاريخ",
+    duration: "المدة",
+    times: "الأوقات المتاحة",
+    patient_name: "الاسم",
+    email: "البريد الإلكتروني",
+    phone: "الهاتف (اختياري)",
+    currency: "العملة",
+    confirm: "تأكيد الحجز",
+    pay_now: "ادفع الآن",
+    reset: "إعادة ضبط",
+    info: "معلومات والمواعيد القادمة",
+    note: "يرجى الحضور قبل 5–10 دقائق. بحالات الطوارئ اتصل بخط الطوارئ.",
+    next: "المواعيد القادمة",
+    contact: "الاتصال",
+    disclaimer: "واجهة تجريبية: يلزم وجود خادم للدفع والباكند للإنتاج."
+  }
+};
+
+// ---- utilities ----
+const qs = s => document.querySelector(s);
+const qsa = s => Array.from(document.querySelectorAll(s));
+const el = (tag, attrs={}) => Object.assign(document.createElement(tag), attrs);
+
+let state = {
+  lang: localStorage.getItem('clinic_lang') || (navigator.language && navigator.language.startsWith('ar') ? 'ar' : 'de'),
+  doctors: [],
+  selectedDoctor: '',
+  selectedDate: '',
+  selectedTime: '',
+  socketConnected: false
+};
+
+// set language
+const langSel = qs('#lang');
+langSel.value = state.lang;
+applyLang(state.lang);
+langSel.addEventListener('change', e => {
+  state.lang = e.target.value;
+  localStorage.setItem('clinic_lang', state.lang);
+  applyLang(state.lang);
+});
+
+// apply translations and RTL
+function applyLang(l){
+  // text nodes
+  qsa('[data-i18n]').forEach(n=>{
+    const key = n.getAttribute('data-i18n');
+    if(T[l] && T[l][key]) n.textContent = T[l][key];
+  });
+  // RTL toggle
+  const root = qs('#app');
+  if(l === 'ar'){ root.classList.add('rtl'); root.lang = 'ar'; }
+  else { root.classList.remove('rtl'); root.lang = l; }
+}
+
+// optimistic lightweight fetch with small timeout (3G-friendly)
+async function tinyFetch(url, opts){
+  const controller = new AbortController();
+  const id = setTimeout(()=>controller.abort(), 8000); // 8s timeout
+  try{
+    const res = await fetch(url, Object.assign({signal: controller.signal}, opts));
+    clearTimeout(id);
+    if(!res.ok) throw new Error('Network error');
+    return res.json();
+  }catch(err){
+    clearTimeout(id);
+    throw err;
+  }
+}
+
+// populate doctors (mock local fallback)
+async function loadDoctors(){
+  const sel = qs('#doctor');
+  sel.innerHTML = '<option>Loading…</option>';
+  try{
+    const data = cfg.apiBase ? await tinyFetch(cfg.apiBase + '/api/doctors') : [
+      {id:'dr.muster', name: state.lang==='ar' ? 'د. موستر' : state.lang==='en' ? 'Dr. Muster' : 'Dr. Muster'},
+      {id:'dr.lehmann', name: state.lang==='ar' ? 'د. ليهمان' : state.lang==='en' ? 'Dr. Lehmann' : 'Dr. Lehmann'}
+    ];
+    state.doctors = data;
+    sel.innerHTML = '<option value="">' + (state.lang === 'ar' ? '— اختر —' : state.lang==='en' ? '— choose —' : '— wählen —') + '</option>';
+    data.forEach(d=> {
+      const o = el('option'); o.value = d.id; o.textContent = d.name; sel.appendChild(o);
+    });
+  }catch(e){
+    sel.innerHTML = '<option value="">Error</option>';
+    console.warn('doctors load failed', e);
+  }
+}
+
+// event wiring
+qs('#doctor').addEventListener('change', e => {
+  state.selectedDoctor = e.target.value;
+  loadAvailability();
+});
+qs('#date').addEventListener('change', e => {
+  state.selectedDate = e.target.value;
+  loadAvailability();
+});
+
+qs('#reset').addEventListener('click', ()=>{
+  qs('#bookingForm').reset();
+  state.selectedTime = '';
+  qs('#timesWrap').textContent = state.lang === 'ar' ? 'اختر التاريخ والطبيب' : state.lang === 'en' ? 'Choose date & doctor' : 'Wähle Datum & Arzt';
+});
+
+qs('#bookingForm').addEventListener('submit', async (ev)=>{
+  ev.preventDefault();
+  const payload = collectForm();
+  if(!payload) return;
+  showMsg('Processing…');
+  try{
+    // call server book endpoint
+    const bookUrl = (cfg.apiBase || '') + '/api/book';
+    const res = cfg.apiBase ? await tinyFetch(bookUrl, {method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify(payload)}) : {
+      id: 'local_' + Date.now(),
+      status: 'pending',
+      ...payload
+    };
+    // update upcoming list & clear selected time
+    cacheLocalBooking(res);
+    renderUpcoming();
+    state.selectedTime = '';
+    renderTimes([], state.selectedTime);
+    showModal( (state.lang==='ar' ? 'تم الحجز' : state.lang==='en' ? 'Booking confirmed' : 'Termin bestätigt') + ': ' + res.id );
+    showMsg('');
+  }catch(err){
+    console.error(err);
+    showMsg(state.lang==='en' ? 'Booking failed (offline)' : state.lang==='ar' ? 'فشل الحجز' : 'Buchung fehlgeschlagen');
+  }
+});
+
+// pay now -> trigger checkout (server must create session)
+qs('#payNow').addEventListener('click', async ()=>{
+  const payload = collectForm(true);
+  if(!payload) { showMsg(state.lang==='en' ? 'Please fill required fields' : state.lang==='ar' ? 'يرجى ملء الحقول المطلوبة' : 'Bitte Pflichtfelder ausfüllen'); return; }
+  if(!cfg.stripePublishableKey || !cfg.apiBase){
+    showMsg('Payment not configured on this demo.');
+    return;
+  }
+  showMsg('Starting payment…');
+  try{
+    // create temporary booking on server as pending then create stripe session
+    const bookRes = await tinyFetch(cfg.apiBase + '/api/book', {method:'POST',headers:{'content-type':'application/json'}, body: JSON.stringify(payload)});
+    const createRes = await tinyFetch(cfg.apiBase + '/create-checkout-session', {method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({
+      bookingId: bookRes.id,
+      amount:  (payload.amount || 100),
+      currency: payload.currency || 'EUR',
+      description: `Appointment ${bookRes.id}`
+    })});
+    if(createRes && createRes.sessionId){
+      // redirect to Stripe Checkout
+      const stripe = Stripe(cfg.stripePublishableKey);
+      await stripe.redirectToCheckout({sessionId: createRes.sessionId});
+    } else throw new Error('no sessionId');
+  }catch(err){
+    console.error(err);
+    showMsg('Payment failed: ' + (err.message || ''));
+  }
+});
+
+// collect form values (validate)
+function collectForm(ignoreTimeForPay=false){
+  const name = qs('#name').value.trim();
+  const email = qs('#email').value.trim();
+  const phone = qs('#phone').value.trim();
+  const doctor = qs('#doctor').value;
+  const date = qs('#date').value;
+  const duration = parseInt(qs('#duration').value,10);
+  const currency = qs('#currency').value || 'EUR';
+  const time = state.selectedTime;
+  if(!name || !email || !doctor || !date || (!time && !ignoreTimeForPay)){
+    return null;
+  }
+  return { name, email, phone, doctor, date, time, duration, currency, amount: computeAmount(duration,currency) };
+}
+
+// very simple pricing (customize on server ideally)
+function computeAmount(duration,currency){
+  const base = 30; // 30 EUR for 30min default
+  const amountEur = base * (duration/30);
+  // For demo: do not perform conversions here; server should calculate accurate amount
+  return Math.round(amountEur * 100) ; // cents
+}
+
+// render available times (from server)
+async function loadAvailability(){
+  const wrap = qs('#timesWrap');
+  wrap.innerHTML = 'Loading…';
+  if(!state.selectedDoctor || !state.selectedDate){
+    wrap.textContent = state.lang === 'ar' ? 'اختر التاريخ والطبيب' : state.lang==='en' ? 'Choose date & doctor' : 'Wähle Datum & Arzt';
+    return;
+  }
+  try{
+    const url = (cfg.apiBase || '') + `/api/availability?doctor=${encodeURIComponent(state.selectedDoctor)}&date=${encodeURIComponent(state.selectedDate)}`;
+    const res = cfg.apiBase ? await tinyFetch(url) : { slots: generateDemoSlots() };
+    const slots = (res && res.slots) ? res.slots : [];
+    renderTimes(slots, state.selectedTime);
+  }catch(err){
+    console.warn('availability failed', err);
+    // fallback: local cached slots
+    const slots = generateDemoSlots();
+    renderTimes(slots, state.selectedTime);
+  }
+}
+
+// Demo slots (simple working hours 09:00-16:30)
+function generateDemoSlots(){
+  const s = [];
+  for(let h=9; h<17; h++){
+    s.push(String(h).padStart(2,'0') + ':00');
+    s.push(String(h).padStart(2,'0') + ':30');
+  }
+  return s;
+}
+
+function renderTimes(slots, selected){
+  const wrap = qs('#timesWrap');
+  wrap.innerHTML = '';
+  if(!Array.isArray(slots) || slots.length===0){
+    wrap.textContent = state.lang === 'ar' ? 'لا توجد أوقات متاحة' : state.lang==='en' ? 'No available times' : 'Keine Zeiten verfügbar';
+    return;
+  }
+  // we might receive a "booked" list from server to disable those
+  const bookedKey = `booked_${state.selectedDoctor}_${state.selectedDate}`;
+  const bookedFromServer = JSON.parse(localStorage.getItem(bookedKey) || '[]'); // demo server might also push
+  slots.forEach(t=>{
+    const b = el('button', {className:'slot'});
+    b.type = 'button'; b.textContent = t;
+    if(bookedFromServer.includes(t)) { b.classList.add('disabled'); b.disabled=true; }
+    if(selected === t){ b.classList.add('selected'); }
+    b.addEventListener('click', ()=> {
+      qsa('.slot.selected').forEach(x=>x.classList.remove('selected'));
+      b.classList.add('selected');
+      state.selectedTime = t;
+      showMsg((state.lang==='en'?'Selected':'Ausgewählt') + ': ' + t);
+    });
+    wrap.appendChild(b);
+  });
+}
+
+// upcoming bookings (local cache display)
+function renderUpcoming(){
+  const div = qs('#upcoming');
+  const items = JSON.parse(localStorage.getItem('clinic_local_bookings') || '[]');
+  if(!items.length){ div.textContent = state.lang === 'ar' ? 'لا مواعيد' : state.lang==='en' ? 'No appointments' : 'Keine Termine'; return; }
+  div.innerHTML = '';
+  items.slice(0,6).forEach(it => {
+    const d = el('div'); d.style.marginBottom='8px';
+    d.innerHTML = `<strong>${escapeHtml(it.name)}</strong><div class="small">${escapeHtml(it.date)} · ${escapeHtml(it.time)} · ${escapeHtml(it.doctor)}</div>`;
+    div.appendChild(d);
+  });
+}
+
+// cache booking locally (demo)
+function cacheLocalBooking(book){
+  const arr = JSON.parse(localStorage.getItem('clinic_local_bookings') || '[]');
+  arr.unshift(book);
+  localStorage.setItem('clinic_local_bookings', JSON.stringify(arr.slice(0,50)));
+}
+
+// tiny modal & message
+function showModal(html){
+  const m = qs('#modal'); qs('#modalContent').innerHTML = html;
+  m.style.display = 'flex';
+  qs('#modalClose').onclick = () => m.style.display = 'none';
+}
+function showMsg(txt){ qs('#msg').textContent = txt || ''; }
+
+// escape simple
+function escapeHtml(s){ return String(s || '').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;'); }
+
+// ---- Realtime (Socket.IO) with fallback polling ----
+let socket;
+function initRealtime(){
+  if(cfg.socketUrl){
+    // load socket.io client dynamically only if configured (keeps demo small)
+    const s = document.createElement('script');
+    s.src = cfg.socketUrl + '/socket.io/socket.io.js';
+    s.onload = () => {
+      try{
+        socket = io(cfg.socketUrl);
+        socket.on('connect', ()=>{ state.socketConnected = true; console.log('socket connected'); });
+        socket.on('availability:update', payload => {
+          // payload: {doctor, date, bookedTime}
+          console.log('avail update', payload);
+          // simple update: store booked in localStorage key and re-render if same doctor/date
+          const key = `booked_${payload.doctor}_${payload.date}`;
+          const arr = JSON.parse(localStorage.getItem(key) || '[]');
+          if(!arr.includes(payload.bookedTime)) arr.push(payload.bookedTime);
+          localStorage.setItem(key, JSON.stringify(arr));
+          if(payload.doctor === state.selectedDoctor && payload.date === state.selectedDate){
+            loadAvailability();
+          }
+        });
+      }catch(e){ console.warn('socket init failed', e); }
+    };
+    s.onerror = () => console.warn('socket.io client load failed');
+    document.head.appendChild(s);
+  } else {
+    // fallback: periodic polling every 45s for changes (3G-aware)
+    setInterval(()=>{ if(state.selectedDoctor && state.selectedDate) loadAvailability(); }, 45000);
+  }
+}
+
+// initial load
+(async function init(){
+  applyLang(state.lang);
+  await loadDoctors();
+  // set default date to today
+  if(!qs('#date').value){ qs('#date').value = new Date().toISOString().slice(0,10); state.selectedDate = qs('#date').value; }
+  renderUpcoming();
+  loadAvailability();
+  initRealtime();
+})();
+
+</script>
+
+<!-- Optional Stripe (only include if you plan to configure stripePublishableKey in cfg) -->
+<script>
+  // If you want to enable stripe redirect, include stripe.js dynamically when key set (keeps initial load small).
+  (function(){
+    // If you configure cfg.stripePublishableKey in the file above, insert the Stripe script.
+    // Note: For security, set cfg.stripePublishableKey before including this script or inject dynamically.
+    // Example: cfg.stripePublishableKey = 'pk_live_...';
+    if(window.cfg && window.cfg.stripePublishableKey){
+      var s = document.createElement('script');
+      s.src = "https://js.stripe.com/v3/";
+      document.head.appendChild(s);
+    }
+  })();
+</script>
+</body>
+</html>
